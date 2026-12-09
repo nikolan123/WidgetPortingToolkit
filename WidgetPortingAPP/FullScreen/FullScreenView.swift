@@ -426,7 +426,10 @@ struct FullScreenBackgroundView: View {
                 displayName: app.displayName,
                 initialTweaks: widgetManager.tweaks(for: app.bundleIdentifier, id: app.id)
             ) { updated in
-                widgetManager.updateTweaks(for: app.bundleIdentifier, id: app.id, to: updated)
+                // The sheet does not edit scaling; keep the stored value in case it changed while the sheet was open.
+                var merged = updated
+                merged.scaling = widgetManager.scaling(for: app)
+                widgetManager.updateTweaks(for: app.bundleIdentifier, id: app.id, to: merged)
             } onReset: {
                 widgetManager.resetTweaks(for: app.bundleIdentifier, id: app.id)
             } onResetWidget: {
