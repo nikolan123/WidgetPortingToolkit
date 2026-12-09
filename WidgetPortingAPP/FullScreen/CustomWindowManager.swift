@@ -161,6 +161,8 @@ struct CustomWindowView: View {
     @State private var showInfoPopover = false
     @State private var showResizePopover = false
     @State private var isResizing = false
+    @State private var resizeStartScaling: WidgetScaling = .identity
+    @State private var resizeStartDisplaySize: CGSize = .zero
     @State private var initialDragPosition: CGPoint = .zero
     @State private var dashboardDragInitialPosition: CGPoint = .zero
     @State private var dashboardDragInitialMouseLocation: CGPoint = .zero
@@ -270,9 +272,20 @@ struct CustomWindowView: View {
                     onClose: {
                         onClose(window.id)
                     },
-                    onResizeStart: { },
-                    onResizeChange: { _ in },
-                    onResizeEnd: { }
+                    onResizeStart: {
+                        isResizing = true
+                        resizeStartScaling = scaling
+                        resizeStartDisplaySize = displaySize
+                    },
+                    onResizeChange: { delta in
+                        widgetManager.setScaling(
+                            resizeStartScaling.resized(byDragging: delta, from: resizeStartDisplaySize),
+                            for: window.appInfo
+                        )
+                    },
+                    onResizeEnd: {
+                        isResizing = false
+                    }
                 )
                 .frame(
                     width: displaySize.width,
