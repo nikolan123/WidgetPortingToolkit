@@ -20,12 +20,8 @@ struct WidgetTweaks: Codable, Hashable {
 
     var allowSystemCommands: Bool = true
     var noAskSystemCommands: Bool = false
-    
+
     var useNativeShadow: Bool = false
-    
-    // Custom window size (nil means use default from Info.plist)
-    var customWidth: CGFloat?
-    var customHeight: CGFloat?
 
     // How large the widget is drawn, and whether its text keeps its designed size
     var scaling: WidgetScaling = .identity
@@ -60,8 +56,6 @@ extension WidgetTweaks {
         allowSystemCommands = try container.decode(Bool.self, forKey: .allowSystemCommands)
         noAskSystemCommands = try container.decode(Bool.self, forKey: .noAskSystemCommands)
         useNativeShadow = try container.decode(Bool.self, forKey: .useNativeShadow)
-        customWidth = try container.decodeIfPresent(CGFloat.self, forKey: .customWidth)
-        customHeight = try container.decodeIfPresent(CGFloat.self, forKey: .customHeight)
         // Tweaks saved before scaling existed have no scaling entry; those widgets keep their designed size.
         scaling = try container.decodeIfPresent(WidgetScaling.self, forKey: .scaling) ?? .identity
     }

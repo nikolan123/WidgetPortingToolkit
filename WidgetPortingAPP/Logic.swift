@@ -17,7 +17,6 @@ class BorderlessKeyWindow: NSWindow {
 // MARK: - Notification Extension
 extension Notification.Name {
     static let openCustomWindow = Notification.Name("openCustomWindow")
-    static let resizeCustomWindow = Notification.Name("resizeCustomWindow")
     static let dashboardCustomWindowDragStart = Notification.Name("dashboardCustomWindowDragStart")
     static let dashboardCustomWindowDragEnd = Notification.Name("dashboardCustomWindowDragEnd")
 }
@@ -35,6 +34,25 @@ fileprivate func widgetWindow(for eventWindow: NSWindow?) -> NSWindow? {
     }
     return openWindows.first { window in
         window.childWindows?.contains(where: { $0 === eventWindow }) == true
+    }
+}
+
+/// Resizes a widget window's content area, keeping the window's top-left corner where it is.
+fileprivate func setContentSize(_ size: CGSize, of window: NSWindow, animated: Bool) {
+    guard window.contentLayoutRect.size != size else { return }
+
+    let oldFrame = window.frame
+    var newFrame = window.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+    newFrame.origin = CGPoint(x: oldFrame.minX, y: oldFrame.maxY - newFrame.height)
+
+    if animated {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            window.animator().setFrame(newFrame, display: true)
+        }
+    } else {
+        window.setFrame(newFrame, display: true)
     }
 }
 
@@ -934,24 +952,20 @@ class WidgetManager: ObservableObject {
             }
         }
         
-        // Use custom size if saved, otherwise use default from Info.plist
-        let width = tweaks.customWidth ?? appInfo.width
-        let height = tweaks.customHeight ?? appInfo.height
-        
         // If the Dashboard shell is fullscreen, use the custom window system inside that space.
         if hasActiveDashboardFullScreenWindow() {
             NotificationCenter.default.post(
                 name: .openCustomWindow,
                 object: nil,
-                userInfo: ["appInfo": appInfo, "tweaks": tweaks, "width": width, "height": height]
+                userInfo: ["appInfo": appInfo, "tweaks": tweaks]
             )
             return
         }
-        
-        // Otherwise use regular NSWindow
-        let hosting = NSHostingController(rootView: WebView(appInfo: appInfo, tweaks: tweaks))
-        let contentRect = NSRect(x: 0, y: 0, width: width, height: height)
-        
+
+        // Otherwise use regular NSWindow, sized for the widget's Info.plist size at its saved scale
+        let displaySize = tweaks.scaling.displaySize(for: CGSize(width: appInfo.width, height: appInfo.height))
+        let contentRect = NSRect(origin: .zero, size: displaySize)
+
         let styleMask: NSWindow.StyleMask = borderlessFullScreenWidgets ? [.borderless] : [.titled, .closable]
         
         let window: NSWindow
@@ -971,6 +985,16 @@ class WidgetManager: ObservableObject {
                 defer: false
             )
         }
+
+        let hosting = NSHostingController(rootView: DesktopWidgetView(
+            appInfo: appInfo,
+            tweaks: tweaks,
+            widgetManager: self,
+            onDisplaySizeChange: { [weak window] size, animated in
+                guard let window else { return }
+                setContentSize(size, of: window, animated: animated)
+            }
+        ))
 
         window.title = appInfo.displayName
         window.isReleasedWhenClosed = false
@@ -992,7 +1016,7 @@ class WidgetManager: ObservableObject {
             }
         }
 
-        window.setContentSize(NSSize(width: width, height: height))
+        window.setContentSize(displaySize)
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -1045,43 +1069,6 @@ class WidgetManager: ObservableObject {
         updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: tweaks)
     }
 
-    func resizeWindow(for appInfo: AppInfo, width: CGFloat, height: CGFloat) {
-        let windowIdentifier = appInfo.bundleIdentifier + "_" + appInfo.id
-
-        // Save the custom size to tweaks
-        var tweaks = self.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
-        tweaks.customWidth = width
-        tweaks.customHeight = height
-        updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: tweaks)
-        
-        // Resize normal window if open
-        if let window = openWindows.first(where: { $0.identifier?.rawValue == windowIdentifier }) {
-            let oldFrame = window.frame
-            let newContentRect = NSRect(x: 0, y: 0, width: width, height: height)
-            var newFrame = window.frameRect(forContentRect: newContentRect)
-            
-            let newY = oldFrame.origin.y + oldFrame.height - newFrame.height
-            newFrame.origin = CGPoint(x: oldFrame.origin.x, y: newY)
-            
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.2
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                window.animator().setFrame(newFrame, display: true)
-            }
-        }
-        
-        // Resize fullscreen custom window if open
-        NotificationCenter.default.post(
-            name: .resizeCustomWindow,
-            object: nil,
-            userInfo: [
-                "appIdentifier": windowIdentifier,
-                "width": width,
-                "height": height
-            ]
-        )
-    }
-    
     func clearPreferences(for appInfo: AppInfo) {
         let namespace = "WidgetPrefs::" + appInfo.bundleIdentifier + "_" + appInfo.id
         UserDefaults.standard.removeObject(forKey: namespace)

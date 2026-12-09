@@ -246,7 +246,7 @@ struct WidgetRow: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .help("Resize Widget Window")
+                    .help("Resize Widget")
                     .popover(isPresented: $showingResizePopover) {
                         ResizePopover(appInfo: appInfo, widgetManager: widgetManager)
                     }
