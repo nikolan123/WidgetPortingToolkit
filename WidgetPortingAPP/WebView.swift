@@ -105,6 +105,21 @@ struct WebView: NSViewRepresentable {
                     )
                 )
 
+                // Report the widget's own size to the page. This must follow DashboardAPI,
+                // because it builds on the window.resizeTo that DashboardAPI defines.
+                if let windowSize = loadJSFromBundle(named: "WidgetWindowSize") {
+                    let windowSizeScript = windowSize
+                        .replacingOccurrences(of: "__WIDGET_WIDTH__", with: "\(appInfo.width)")
+                        .replacingOccurrences(of: "__WIDGET_HEIGHT__", with: "\(appInfo.height)")
+                    controller.addUserScript(
+                        WKUserScript(
+                            source: windowSizeScript,
+                            injectionTime: .atDocumentStart,
+                            forMainFrameOnly: true
+                        )
+                    )
+                }
+
                 if tweaks.emulateDashboardControlRegions,
                    let dragRegions = loadJSFromBundle(named: "DashboardDragRegions") {
                     let dragRegionsScript = dragRegions.replacingOccurrences(
