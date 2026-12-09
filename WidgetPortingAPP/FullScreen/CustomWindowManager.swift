@@ -396,9 +396,11 @@ private struct DashboardCloseBoxOverlay: View {
 
     private var closeButtonCenter: CGPoint {
         let titleBarOffset = widgetManager.borderlessFullScreenWidgets ? CGFloat(0) : CGFloat(-14)
+        // The insets come from the widget's Info.plist, in the widget's own units.
+        let scaling = widgetManager.scaling(for: window.appInfo)
         return CGPoint(
-            x: window.position.x + window.appInfo.closeBoxInsetX,
-            y: window.position.y + window.appInfo.closeBoxInsetY + titleBarOffset
+            x: window.position.x + scaling.displayLength(window.appInfo.closeBoxInsetX),
+            y: window.position.y + scaling.displayLength(window.appInfo.closeBoxInsetY) + titleBarOffset
         )
     }
 }
