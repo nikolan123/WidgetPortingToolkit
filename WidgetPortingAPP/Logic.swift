@@ -1030,9 +1030,24 @@ class WidgetManager: ObservableObject {
         }
     }
 
+    // MARK: - Scaling
+    /// The scaling stored for a widget. This only reads, so views can call it while they render.
+    func scaling(for appInfo: AppInfo) -> WidgetScaling {
+        let key = "\(appInfo.bundleIdentifier)_\(appInfo.id)"
+        return tweaksPerBundle[key]?.scaling ?? TweaksStore.load(for: key).scaling
+    }
+
+    /// Stores a widget's scaling. Every open window of that widget observes the change and follows it.
+    func setScaling(_ scaling: WidgetScaling, for appInfo: AppInfo) {
+        var tweaks = self.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
+        guard tweaks.scaling != scaling else { return }
+        tweaks.scaling = scaling
+        updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: tweaks)
+    }
+
     func resizeWindow(for appInfo: AppInfo, width: CGFloat, height: CGFloat) {
         let windowIdentifier = appInfo.bundleIdentifier + "_" + appInfo.id
-        
+
         // Save the custom size to tweaks
         var tweaks = self.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
         tweaks.customWidth = width
