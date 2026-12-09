@@ -80,10 +80,9 @@ struct WidgetScaling: Codable, Hashable {
     ///     that was in effect at that moment.
     func resized(byDragging translation: CGSize, from displaySize: CGSize) -> WidgetScaling {
         guard displaySize.width > 0, displaySize.height > 0 else { return self }
-        let ratio = max(
-            (displaySize.width + translation.width) / displaySize.width,
-            (displaySize.height + translation.height) / displaySize.height
-        )
+        let widthRatio = (displaySize.width + translation.width) / displaySize.width
+        let heightRatio = (displaySize.height + translation.height) / displaySize.height
+        let ratio = abs(widthRatio - 1) >= abs(heightRatio - 1) ? widthRatio : heightRatio
         let target = (CGFloat(percent) * ratio).rounded()
         let limited = min(max(target, CGFloat(Self.percentRange.lowerBound)), CGFloat(Self.percentRange.upperBound))
         return withPercent(Int(limited))
