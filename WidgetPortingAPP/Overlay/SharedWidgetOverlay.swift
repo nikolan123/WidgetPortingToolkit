@@ -13,8 +13,7 @@ struct SharedWidgetOverlay: View {
     
     @Binding var isPinned: Bool
     @Binding var isResizing: Bool
-    let currentSize: CGSize
-    
+
     @Binding var showInfoPopover: Bool
     @Binding var showResizePopover: Bool
     
@@ -44,7 +43,7 @@ struct SharedWidgetOverlay: View {
                     .gesture(moveGesture)
 
                 if isResizing {
-                    Text("\(Int(currentSize.width)) × \(Int(currentSize.height))")
+                    Text("\(widgetManager.scaling(for: appInfo).percent)%")
                         .font(.system(size: compact ? 22 : 32, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -141,7 +140,7 @@ struct SharedWidgetOverlay: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .frame(width: cornerSize, height: cornerSize)
                     .contentShape(Rectangle())
-                    .help("Drag to resize widget")
+                    .help("Drag to scale widget")
                     .gesture(
                         DragGesture(coordinateSpace: .global)
                             .onChanged { value in

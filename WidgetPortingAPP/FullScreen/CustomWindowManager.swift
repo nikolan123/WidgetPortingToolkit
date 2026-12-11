@@ -15,14 +15,16 @@ class CustomWindow: ObservableObject, Identifiable {
     let appInfo: AppInfo
     let tweaks: WidgetTweaks
     @Published var position: CGPoint
-    @Published var size: CGSize
+    /// The widget's content size in its own units, before scaling.
+    /// It starts as the Info.plist size and changes when the widget calls window.resizeTo.
+    @Published var contentSize: CGSize
     @Published var isPinned: Bool = false
-    
+
     init(appInfo: AppInfo, tweaks: WidgetTweaks, position: CGPoint) {
         self.appInfo = appInfo
         self.tweaks = tweaks
         self.position = position
-        self.size = CGSize(width: appInfo.width, height: appInfo.height)
+        self.contentSize = CGSize(width: appInfo.width, height: appInfo.height)
     }
 }
 
@@ -136,49 +138,9 @@ struct CustomWindowContainer: View {
                     y: 200 + CGFloat(openWindows.count * 30)
                 )
                 
-                // Use custom size if provided, otherwise use saved tweaks, otherwise use default
-                let width = userInfo["width"] as? CGFloat ?? tweaks.customWidth ?? appInfo.width
-                let height = userInfo["height"] as? CGFloat ?? tweaks.customHeight ?? appInfo.height
-                
                 let window = CustomWindow(appInfo: appInfo, tweaks: tweaks, position: position)
-                window.size = CGSize(width: width, height: height)
                 openWindows.append(window)
                 bringToFront(window)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .resizeCustomWindow)) { notification in
-            guard let userInfo = notification.userInfo,
-                let width = userInfo["width"] as? CGFloat,
-                let height = userInfo["height"] as? CGFloat else {
-                return
-            }
-
-            // Instance-aware path. If an instance ID is present, it is authoritative.
-            // Do not fall back to appIdentifier if the instance no longer exists,
-            // because that can resize the wrong same-widget window.
-            if let windowInstanceID = notification.windowInstanceID {
-                guard let window = openWindows.first(where: { $0.id.uuidString == windowInstanceID }) else {
-                    return
-                }
-
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    window.size = CGSize(width: width, height: height)
-                }
-                return
-            }
-
-            // Legacy app-level resize path. Used only for non-instance-aware callers.
-            guard let appIdentifier = userInfo["appIdentifier"] as? String else {
-                return
-            }
-
-            if let window = openWindows.first(where: { window in
-                let windowIdentifier = window.appInfo.bundleIdentifier + "_" + window.appInfo.id
-                return windowIdentifier == appIdentifier
-            }) {
-                withAnimation(.easeInOut(duration: 0.25)) {
-                    window.size = CGSize(width: width, height: height)
-                }
             }
         }
     }
@@ -199,12 +161,22 @@ struct CustomWindowView: View {
     @State private var showInfoPopover = false
     @State private var showResizePopover = false
     @State private var isResizing = false
-    @State private var initialSize: CGSize = .zero
+    @State private var resizeStartScaling: WidgetScaling = .identity
+    @State private var resizeStartDisplaySize: CGSize = .zero
     @State private var initialDragPosition: CGPoint = .zero
     @State private var dashboardDragInitialPosition: CGPoint = .zero
     @State private var dashboardDragInitialMouseLocation: CGPoint = .zero
     @State private var dashboardDragMonitor: Any?
-    
+
+    private var scaling: WidgetScaling {
+        widgetManager.scaling(for: window.appInfo)
+    }
+
+    /// The widget's size on screen: its content size at the current scale.
+    private var displaySize: CGSize {
+        scaling.displaySize(for: window.contentSize)
+    }
+
     var body: some View {
         ZStack {
             // Main Content
@@ -241,7 +213,7 @@ struct CustomWindowView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .frame(width: window.size.width)
+                    .frame(width: displaySize.width)
                     .background(Color.black.opacity(0.8))
                 .contentShape(Rectangle())
                     .onTapGesture {
@@ -261,8 +233,17 @@ struct CustomWindowView: View {
                 }
                 
                 // MARK: WebView content
-                WebView(appInfo: window.appInfo, tweaks: window.tweaks, windowInstanceID: window.id)
-                    .frame(width: window.size.width, height: window.size.height)
+                WebView(
+                    appInfo: window.appInfo,
+                    tweaks: window.tweaks,
+                    scaling: scaling,
+                    windowInstanceID: window.id
+                ) { requestedSize in
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        window.contentSize = requestedSize
+                    }
+                }
+                    .frame(width: displaySize.width, height: displaySize.height)
                     .background(window.tweaks.transparentBackground ? Color.clear : Color(NSColor.windowBackgroundColor))
             }
             .background(window.tweaks.transparentBackground ? Color.clear : Color(NSColor.windowBackgroundColor))
@@ -276,7 +257,6 @@ struct CustomWindowView: View {
                     widgetManager: widgetManager,
                     isPinned: $window.isPinned,
                     isResizing: $isResizing,
-                    currentSize: window.size,
                     showInfoPopover: $showInfoPopover,
                     showResizePopover: $showResizePopover,
                     onDragStart: {
@@ -294,28 +274,29 @@ struct CustomWindowView: View {
                     },
                     onResizeStart: {
                         isResizing = true
-                        initialSize = window.size
+                        resizeStartScaling = scaling
+                        resizeStartDisplaySize = displaySize
                     },
                     onResizeChange: { delta in
-                        let newWidth = max(100, initialSize.width + delta.width)
-                        let newHeight = max(100, initialSize.height + delta.height)
-                        window.size = CGSize(width: newWidth, height: newHeight)
+                        widgetManager.setScaling(
+                            resizeStartScaling.resized(byDragging: delta, from: resizeStartDisplaySize),
+                            for: window.appInfo
+                        )
                     },
                     onResizeEnd: {
                         isResizing = false
-                        saveCurrentSize()
                     }
                 )
                 .frame(
-                    width: window.size.width,
-                    height: widgetManager.borderlessFullScreenWidgets ? window.size.height : window.size.height + 28
+                    width: displaySize.width,
+                    height: widgetManager.borderlessFullScreenWidgets ? displaySize.height : displaySize.height + 28
                 )
                 .transition(.opacity)
             }
         }
         .position(
-            x: window.position.x + window.size.width / 2,
-            y: window.position.y + window.size.height / 2
+            x: window.position.x + displaySize.width / 2,
+            y: window.position.y + displaySize.height / 2
         )
         .onTapGesture {
             onFocus(window)
@@ -342,13 +323,6 @@ struct CustomWindowView: View {
             return windowInstanceID == window.id.uuidString
         }
         return notification.appIdentifier == appIdentifier
-    }
-
-    private func saveCurrentSize() {
-        var tweaks = widgetManager.tweaks(for: window.appInfo.bundleIdentifier, id: window.appInfo.id)
-        tweaks.customWidth = window.size.width
-        tweaks.customHeight = window.size.height
-        widgetManager.updateTweaks(for: window.appInfo.bundleIdentifier, id: window.appInfo.id, to: tweaks)
     }
 
     private func beginDashboardContentDrag() {
@@ -422,9 +396,11 @@ private struct DashboardCloseBoxOverlay: View {
 
     private var closeButtonCenter: CGPoint {
         let titleBarOffset = widgetManager.borderlessFullScreenWidgets ? CGFloat(0) : CGFloat(-14)
+        // The insets come from the widget's Info.plist, in the widget's own units.
+        let scaling = widgetManager.scaling(for: window.appInfo)
         return CGPoint(
-            x: window.position.x + window.appInfo.closeBoxInsetX,
-            y: window.position.y + window.appInfo.closeBoxInsetY + titleBarOffset
+            x: window.position.x + scaling.displayLength(window.appInfo.closeBoxInsetX),
+            y: window.position.y + scaling.displayLength(window.appInfo.closeBoxInsetY) + titleBarOffset
         )
     }
 }

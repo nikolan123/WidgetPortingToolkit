@@ -11,16 +11,33 @@ import WebKit
 struct WebView: NSViewRepresentable {
     let appInfo: AppInfo
     let tweaks: WidgetTweaks
+    let scaling: WidgetScaling
     let windowInstanceID: UUID?
+    /// Called when the widget asks for a new content size through window.resizeTo.
+    /// The size is in the widget's own units, before scaling.
+    let onContentSizeRequest: (CGSize) -> Void
 
-    init(appInfo: AppInfo, tweaks: WidgetTweaks, windowInstanceID: UUID? = nil) {
+    init(
+        appInfo: AppInfo,
+        tweaks: WidgetTweaks,
+        scaling: WidgetScaling,
+        windowInstanceID: UUID? = nil,
+        onContentSizeRequest: @escaping (CGSize) -> Void
+    ) {
         self.appInfo = appInfo
         self.tweaks = tweaks
+        self.scaling = scaling
         self.windowInstanceID = windowInstanceID
+        self.onContentSizeRequest = onContentSizeRequest
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(appInfo: appInfo, tweaks: tweaks, windowInstanceID: windowInstanceID)
+        Coordinator(
+            appInfo: appInfo,
+            tweaks: tweaks,
+            windowInstanceID: windowInstanceID,
+            onContentSizeRequest: onContentSizeRequest
+        )
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -87,6 +104,21 @@ struct WebView: NSViewRepresentable {
                         forMainFrameOnly: true
                     )
                 )
+
+                // Report the widget's own size to the page. This must follow DashboardAPI,
+                // because it builds on the window.resizeTo that DashboardAPI defines.
+                if let windowSize = loadJSFromBundle(named: "WidgetWindowSize") {
+                    let windowSizeScript = windowSize
+                        .replacingOccurrences(of: "__WIDGET_WIDTH__", with: "\(appInfo.width)")
+                        .replacingOccurrences(of: "__WIDGET_HEIGHT__", with: "\(appInfo.height)")
+                    controller.addUserScript(
+                        WKUserScript(
+                            source: windowSizeScript,
+                            injectionTime: .atDocumentStart,
+                            forMainFrameOnly: true
+                        )
+                    )
+                }
 
                 if tweaks.emulateDashboardControlRegions,
                    let dragRegions = loadJSFromBundle(named: "DashboardDragRegions") {
@@ -157,13 +189,16 @@ struct WebView: NSViewRepresentable {
         webView.setValue(tweaks.transparentBackground ? false : true, forKey: "drawsBackground")
 
         context.coordinator.webView = webView
+        context.coordinator.apply(scaling)
 
         webView.loadFileURL(appInfo.htmlURL, allowingReadAccessTo: appInfo.tempFolder)
         return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        // No-op; re-open window to apply updated tweaks.
+        // Scaling follows changes while the widget is open; re-open window to apply updated tweaks.
+        context.coordinator.onContentSizeRequest = onContentSizeRequest
+        context.coordinator.apply(scaling)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -176,6 +211,8 @@ struct WebView: NSViewRepresentable {
         let windowInstanceID: UUID?
         let namespace: String
         weak var webView: WKWebView?
+        var onContentSizeRequest: (CGSize) -> Void
+        private var appliedScaling: WidgetScaling?
         private var transitionDirection: String?
         private var dragInitialWindowOrigin: CGPoint?
         private var dragInitialMouseLocation: CGPoint?
@@ -187,12 +224,27 @@ struct WebView: NSViewRepresentable {
             return tweaks.xhrProxyEnabled ? NativeXHRProxy(owner: self) : nil
         }()
 
-        init(appInfo: AppInfo, tweaks: WidgetTweaks, windowInstanceID: UUID?) {
+        init(
+            appInfo: AppInfo,
+            tweaks: WidgetTweaks,
+            windowInstanceID: UUID?,
+            onContentSizeRequest: @escaping (CGSize) -> Void
+        ) {
             self.appInfo = appInfo
             self.tweaks = tweaks
             self.windowInstanceID = windowInstanceID
+            self.onContentSizeRequest = onContentSizeRequest
             self.namespace = "WidgetPrefs::" + appInfo.bundleIdentifier + "_" + appInfo.id
             print("Prefs namespace: \(self.namespace)")
+        }
+
+        /// Zooms the page so the widget is drawn at `scaling`. The page keeps measuring itself
+        /// in its own units, so nothing in the widget needs to know about the zoom.
+        func apply(_ scaling: WidgetScaling) {
+            guard scaling != appliedScaling, let webView else { return }
+            webView.pageZoom = scaling.pageZoom
+            webView.setTextZoom(scaling.textZoom)
+            appliedScaling = scaling
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -245,42 +297,11 @@ struct WebView: NSViewRepresentable {
                 }
                 
             case "resizeTo":
-                if let dict = message.body as? [String: Any],
-                   let w = dict["width"] as? CGFloat,
-                   let h = dict["height"] as? CGFloat,
-                   let webView = webView {
-
-                    // Check if we're in a regular window or fullscreen custom window
-                    if let window = webView.window, !window.styleMask.contains(.fullScreen) {
-                        // Regular window mode - resize the actual NSWindow
-                        let oldSize = window.contentLayoutRect.size
-                        let newSize = NSSize(width: w, height: h)
-
-                        let steps = 15
-                        let duration: TimeInterval = 0.25
-                        let stepDuration = duration / Double(steps)
-
-                        for i in 1...steps {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + stepDuration * Double(i)) {
-                                let t = CGFloat(i) / CGFloat(steps)
-                                let curW = oldSize.width + (newSize.width - oldSize.width) * t
-                                let curH = oldSize.height + (newSize.height - oldSize.height) * t
-                                window.setContentSize(NSSize(width: curW, height: curH))
-                            }
-                        }
-                    } else {
-                        // Fullscreen custom window mode - post notification to update the custom window size
-                        NotificationCenter.default.post(
-                            name: .resizeCustomWindow,
-                            object: nil,
-                            userInfo: customWindowUserInfo([
-                                "appIdentifier": appInfo.bundleIdentifier + "_" + appInfo.id,
-                                "width": w,
-                                "height": h
-                            ])
-                        )
-                    }
-                }
+                // The widget measures in its own units; whoever shows this web view applies the scaling.
+                guard let dict = message.body as? [String: Any],
+                      let w = dict["width"] as? CGFloat,
+                      let h = dict["height"] as? CGFloat else { return }
+                onContentSizeRequest(CGSize(width: w, height: h))
 
             case "dashboardDragStart":
                 guard tweaks.emulateDashboardControlRegions,
