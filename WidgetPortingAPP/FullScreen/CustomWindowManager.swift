@@ -16,7 +16,7 @@ class CustomWindow: ObservableObject, Identifiable {
     let tweaks: WidgetTweaks
     @Published var position: CGPoint
     /// The widget's content size in its own units, before scaling.
-    /// It starts as the Info.plist size and changes when the widget calls window.resizeTo.
+    /// A widget can temporarily resize its own instance without overwriting the saved canvas.
     @Published var contentSize: CGSize
     @Published var isPinned: Bool = false
 
@@ -24,7 +24,7 @@ class CustomWindow: ObservableObject, Identifiable {
         self.appInfo = appInfo
         self.tweaks = tweaks
         self.position = position
-        self.contentSize = CGSize(width: appInfo.width, height: appInfo.height)
+        self.contentSize = tweaks.canvasSize(for: appInfo)
     }
 }
 
@@ -237,6 +237,7 @@ struct CustomWindowView: View {
                     appInfo: window.appInfo,
                     tweaks: window.tweaks,
                     scaling: scaling,
+                    contentSize: window.contentSize,
                     windowInstanceID: window.id
                 ) { requestedSize in
                     withAnimation(.easeInOut(duration: 0.25)) {
@@ -300,6 +301,9 @@ struct CustomWindowView: View {
         )
         .onTapGesture {
             onFocus(window)
+        }
+        .onChange(of: widgetManager.canvasSize(for: window.appInfo)) { size in
+            window.contentSize = size
         }
         .onReceive(NotificationCenter.default.publisher(for: .dashboardCustomWindowDragStart)) { notification in
             guard matchesWindowNotification(notification) else { return }

@@ -962,8 +962,8 @@ class WidgetManager: ObservableObject {
             return
         }
 
-        // Otherwise use regular NSWindow, sized for the widget's Info.plist size at its saved scale
-        let displaySize = tweaks.scaling.displaySize(for: CGSize(width: appInfo.width, height: appInfo.height))
+        // Otherwise use regular NSWindow, sized for the widget's canvas at its saved scale
+        let displaySize = (tweaks.scaling ?? .identity).displaySize(for: tweaks.canvasSize(for: appInfo))
         let contentRect = NSRect(origin: .zero, size: displaySize)
 
         let styleMask: NSWindow.StyleMask = borderlessFullScreenWidgets ? [.borderless] : [.titled, .closable]
@@ -1054,11 +1054,36 @@ class WidgetManager: ObservableObject {
         }
     }
 
-    // MARK: - Scaling
-    /// The scaling stored for a widget. This only reads, so views can call it while they render.
-    func scaling(for appInfo: AppInfo) -> WidgetScaling {
-        let key = "\(appInfo.bundleIdentifier)_\(appInfo.id)"
-        return tweaksPerBundle[key]?.scaling ?? TweaksStore.load(for: key).scaling
+    // MARK: - Widget sizing
+    // Unlike tweaks(for:id:), this lookup never publishes changes while rendering a view.
+    private func storedTweaks(for app: AppInfo) -> WidgetTweaks {
+        let key = "\(app.bundleIdentifier)_\(app.id)"
+        return tweaksPerBundle[key] ?? TweaksStore.load(for: key)
+    }
+
+    func scaling(for app: AppInfo) -> WidgetScaling {
+        storedTweaks(for: app).scaling ?? .identity
+    }
+
+    func canvasSize(for app: AppInfo) -> CGSize {
+        storedTweaks(for: app).canvasSize(for: app)
+    }
+
+    func setCanvasSize(_ size: CGSize, for app: AppInfo) {
+        var tweaks = storedTweaks(for: app)
+        tweaks.customWidth = size.width == app.width ? nil : size.width
+        tweaks.customHeight = size.height == app.height ? nil : size.height
+        updateTweaks(for: app.bundleIdentifier, id: app.id, to: tweaks)
+    }
+
+    // The tweaks sheet can stay open while another control changes the widget's size.
+    func saveSheetTweaks(_ updated: WidgetTweaks, for app: AppInfo) {
+        let current = storedTweaks(for: app)
+        var merged = updated
+        merged.customWidth = current.customWidth
+        merged.customHeight = current.customHeight
+        merged.scaling = current.scaling
+        updateTweaks(for: app.bundleIdentifier, id: app.id, to: merged)
     }
 
     /// Stores a widget's scaling. Every open window of that widget observes the change and follows it.

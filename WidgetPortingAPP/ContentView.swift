@@ -298,10 +298,7 @@ struct WidgetRow: View {
                 displayName: appInfo.displayName,
                 initialTweaks: widgetManager.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
             ) { updated in
-                // The sheet does not edit scaling; keep the stored value in case it changed while the sheet was open.
-                var merged = updated
-                merged.scaling = widgetManager.scaling(for: appInfo)
-                widgetManager.updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: merged)
+                widgetManager.saveSheetTweaks(updated, for: appInfo)
             } onReset: {
                 widgetManager.resetTweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
             } onResetWidget: {

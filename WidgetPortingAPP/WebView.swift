@@ -12,6 +12,7 @@ struct WebView: NSViewRepresentable {
     let appInfo: AppInfo
     let tweaks: WidgetTweaks
     let scaling: WidgetScaling
+    let contentSize: CGSize
     let windowInstanceID: UUID?
     /// Called when the widget asks for a new content size through window.resizeTo.
     /// The size is in the widget's own units, before scaling.
@@ -21,12 +22,14 @@ struct WebView: NSViewRepresentable {
         appInfo: AppInfo,
         tweaks: WidgetTweaks,
         scaling: WidgetScaling,
+        contentSize: CGSize,
         windowInstanceID: UUID? = nil,
         onContentSizeRequest: @escaping (CGSize) -> Void
     ) {
         self.appInfo = appInfo
         self.tweaks = tweaks
         self.scaling = scaling
+        self.contentSize = contentSize
         self.windowInstanceID = windowInstanceID
         self.onContentSizeRequest = onContentSizeRequest
     }
@@ -83,7 +86,7 @@ struct WebView: NSViewRepresentable {
 
                 // inject prefs dynamically by replacing placeholder
                 let widgetIdentifier = appInfo.bundleIdentifier + "_" + appInfo.id
-                let dashboardScript = widgetBridgeBootstrap
+                let dashboardScript = "window.__widgetCanvas = {width: \(contentSize.width), height: \(contentSize.height)};\n" + widgetBridgeBootstrap
                     .replacingOccurrences(of: "__WIDGET_PREFS__", with: prefsJSONString)
                     .replacingOccurrences(of: "__WIDGET_IDENTIFIER__", with: widgetIdentifier)
 
@@ -104,21 +107,6 @@ struct WebView: NSViewRepresentable {
                         forMainFrameOnly: true
                     )
                 )
-
-                // Report the widget's own size to the page. This must follow DashboardAPI,
-                // because it builds on the window.resizeTo that DashboardAPI defines.
-                if let windowSize = loadJSFromBundle(named: "WidgetWindowSize") {
-                    let windowSizeScript = windowSize
-                        .replacingOccurrences(of: "__WIDGET_WIDTH__", with: "\(appInfo.width)")
-                        .replacingOccurrences(of: "__WIDGET_HEIGHT__", with: "\(appInfo.height)")
-                    controller.addUserScript(
-                        WKUserScript(
-                            source: windowSizeScript,
-                            injectionTime: .atDocumentStart,
-                            forMainFrameOnly: true
-                        )
-                    )
-                }
 
                 if tweaks.emulateDashboardControlRegions,
                    let dragRegions = loadJSFromBundle(named: "DashboardDragRegions") {
@@ -189,7 +177,7 @@ struct WebView: NSViewRepresentable {
         webView.setValue(tweaks.transparentBackground ? false : true, forKey: "drawsBackground")
 
         context.coordinator.webView = webView
-        context.coordinator.apply(scaling)
+        context.coordinator.apply(scaling, size: contentSize)
 
         webView.loadFileURL(appInfo.htmlURL, allowingReadAccessTo: appInfo.tempFolder)
         return webView
@@ -198,7 +186,7 @@ struct WebView: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {
         // Scaling follows changes while the widget is open; re-open window to apply updated tweaks.
         context.coordinator.onContentSizeRequest = onContentSizeRequest
-        context.coordinator.apply(scaling)
+        context.coordinator.apply(scaling, size: contentSize)
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
@@ -213,6 +201,7 @@ struct WebView: NSViewRepresentable {
         weak var webView: WKWebView?
         var onContentSizeRequest: (CGSize) -> Void
         private var appliedScaling: WidgetScaling?
+        private var canvas: CGSize?
         private var transitionDirection: String?
         private var dragInitialWindowOrigin: CGPoint?
         private var dragInitialMouseLocation: CGPoint?
@@ -240,11 +229,26 @@ struct WebView: NSViewRepresentable {
 
         /// Zooms the page so the widget is drawn at `scaling`. The page keeps measuring itself
         /// in its own units, so nothing in the widget needs to know about the zoom.
-        func apply(_ scaling: WidgetScaling) {
+        func apply(_ scaling: WidgetScaling, size: CGSize) {
+            if canvas != size {
+                if canvas != nil { syncCanvas(size) }
+                canvas = size
+            }
             guard scaling != appliedScaling, let webView else { return }
             webView.pageZoom = scaling.pageZoom
-            webView.setTextZoom(scaling.textZoom)
+            if scaling.keepsTextSize || appliedScaling?.keepsTextSize == true {
+                webView.setTextZoom(scaling.textZoom)
+            }
             appliedScaling = scaling
+        }
+
+        private func syncCanvas(_ size: CGSize) {
+            guard tweaks.recreateDashboardAPI else { return }
+            webView?.evaluateJavaScript("Object.assign(window.__widgetCanvas || {}, {width: \(size.width), height: \(size.height)})")
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if let canvas { syncCanvas(canvas) }
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -301,7 +305,10 @@ struct WebView: NSViewRepresentable {
                 guard let dict = message.body as? [String: Any],
                       let w = dict["width"] as? CGFloat,
                       let h = dict["height"] as? CGFloat else { return }
-                onContentSizeRequest(CGSize(width: w, height: h))
+                // The bridge already updated its dimensions synchronously in resizeTo.
+                let size = CGSize(width: w, height: h)
+                canvas = size
+                onContentSizeRequest(size)
 
             case "dashboardDragStart":
                 guard tweaks.emulateDashboardControlRegions,
@@ -533,5 +540,58 @@ struct WebView: NSViewRepresentable {
         }
 
         return json
+    }
+}
+
+/// Each desktop window may temporarily override the saved canvas via window.resizeTo.
+struct DesktopWidgetView: View {
+    let appInfo: AppInfo
+    let tweaks: WidgetTweaks
+    @ObservedObject var widgetManager: WidgetManager
+
+    /// Called with the content size, in screen points, that the window now needs.
+    let onDisplaySizeChange: (_ size: CGSize, _ animated: Bool) -> Void
+
+    @State private var requestedSize: CGSize?
+
+    var body: some View {
+        let scaling = widgetManager.scaling(for: appInfo)
+        let canvas = widgetManager.canvasSize(for: appInfo)
+        let contentSize = requestedSize ?? canvas
+
+        WebView(appInfo: appInfo, tweaks: tweaks, scaling: scaling, contentSize: contentSize) { size in
+            requestedSize = size
+            onDisplaySizeChange(scaling.displaySize(for: size), true)
+        }
+        .onChange(of: canvas) { size in
+            requestedSize = nil
+            onDisplaySizeChange(scaling.displaySize(for: size), false)
+        }
+        .onChange(of: scaling) { newScaling in
+            onDisplaySizeChange(newScaling.displaySize(for: requestedSize ?? canvas), false)
+        }
+    }
+}
+
+extension WKWebView {
+    private static let textZoomSetter = NSSelectorFromString("_setTextZoomFactor:")
+
+    /// Whether this version of WebKit can zoom text separately from the rest of the page.
+    static var supportsTextZoom: Bool {
+        instancesRespond(to: textZoomSetter)
+    }
+
+    /// Zooms the page's text without zooming anything else. A factor of 1 draws text at the
+    /// size the page asks for.
+    ///
+    /// WebKit's public API has `pageZoom`, which zooms everything, and nothing for text alone.
+    /// This calls WebKit's private `_setTextZoomFactor:`. It does nothing on a version of
+    /// WebKit that lacks the method; check `supportsTextZoom` before offering the feature.
+    func setTextZoom(_ factor: CGFloat) {
+        let selector = Self.textZoomSetter
+        guard responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Double) -> Void
+        let setter = unsafeBitCast(method(for: selector), to: Setter.self)
+        setter(self, selector, Double(factor))
     }
 }

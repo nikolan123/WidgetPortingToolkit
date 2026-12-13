@@ -12,92 +12,92 @@ struct ResizePopover: View {
     let appInfo: AppInfo
     @ObservedObject var widgetManager: WidgetManager
     let liveUpdate: Bool
-    @State private var percent: Double
-    @State private var keepsTextSize: Bool
-
-    private static let percentRange: ClosedRange<Double> =
-        Double(WidgetScaling.percentRange.lowerBound)...Double(WidgetScaling.percentRange.upperBound)
-
-    private static let percentFormatter: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.maximumFractionDigits = 0
-        return formatter
-    }()
+    @State private var percent: CGFloat
+    @State private var canvas: CGSize
 
     init(appInfo: AppInfo, widgetManager: WidgetManager, liveUpdate: Bool = true) {
         self.appInfo = appInfo
         self.widgetManager = widgetManager
         self.liveUpdate = liveUpdate
-        let scaling = widgetManager.scaling(for: appInfo)
-        self._percent = State(initialValue: Double(scaling.percent))
-        self._keepsTextSize = State(initialValue: scaling.keepsTextSize)
+        _percent = State(initialValue: CGFloat(widgetManager.scaling(for: appInfo).percent))
+        _canvas = State(initialValue: widgetManager.canvasSize(for: appInfo))
     }
 
     var body: some View {
+        let scaling = widgetManager.scaling(for: appInfo)
+        let range = CGFloat(WidgetScaling.percentRange.lowerBound)...CGFloat(WidgetScaling.percentRange.upperBound)
         VStack(alignment: .leading, spacing: 12) {
-            Text("Resize Widget")
-                .font(.headline)
+            HStack {
+                Text("Resize Widget").font(.headline)
+                Spacer()
+                Button("Reset Scale") { widgetManager.setScaling(.identity, for: appInfo) }
+            }
+            adjustment("Scale", value: $percent, range: range, inputRange: range, unit: "%") {
+                widgetManager.setScaling(scaling.withPercent(Int(percent)), for: appInfo)
+            }
+            if WKWebView.supportsTextZoom {
+                Toggle("Keep text at its original size", isOn: Binding(
+                    get: { scaling.keepsTextSize },
+                    set: { enabled in
+                        var updated = scaling
+                        updated.keepsTextSize = enabled
+                        widgetManager.setScaling(updated, for: appInfo)
+                    }
+                ))
+            }
 
             Divider()
 
             HStack {
-                Text("Scale:").frame(width: 50, alignment: .leading)
-                if liveUpdate {
-                    Slider(value: Binding(
-                        get: { percent },
-                        set: { newValue in
-                            percent = newValue
-                            apply()
-                        }
-                    ), in: Self.percentRange)
-                } else {
-                    Slider(value: $percent, in: Self.percentRange, onEditingChanged: { editing in
-                        if !editing {
-                            apply()
-                        }
-                    })
+                Text("Canvas Size").font(.headline)
+                Spacer()
+                Button("Reset Canvas") {
+                    canvas = CGSize(width: appInfo.width, height: appInfo.height)
+                    saveCanvas()
                 }
-                TextField("", value: $percent, formatter: Self.percentFormatter)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 60)
-                    .onSubmit {
-                        apply()
-                    }
-                Text("%")
             }
-
-            Toggle("Keep text at its original size", isOn: Binding(
-                get: { keepsTextSize },
-                set: { newValue in
-                    keepsTextSize = newValue
-                    apply()
-                }
-            ))
-            .disabled(!WKWebView.supportsTextZoom)
-
-            Divider()
-
-            Button("Reset to Default") {
-                percent = Double(WidgetScaling.identity.percent)
-                keepsTextSize = WidgetScaling.identity.keepsTextSize
-                apply()
-            }
-            .frame(maxWidth: .infinity)
+            Text("Adjust the area available to the widget before scaling. Use this if content is clipped or has extra space.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            adjustment("Width", value: $canvas.width, action: saveCanvas)
+            adjustment("Height", value: $canvas.height, action: saveCanvas)
         }
         .padding()
         .frame(width: 350)
-        .onChange(of: widgetManager.scaling(for: appInfo)) { stored in
-            // Another control, such as the corner handle, changed the scaling while this is open.
-            percent = Double(stored.percent)
-            keepsTextSize = stored.keepsTextSize
-        }
+        .onChange(of: scaling) { percent = CGFloat($0.percent) }
+        .onChange(of: widgetManager.canvasSize(for: appInfo)) { canvas = $0 }
     }
 
-    private func apply() {
-        let limited = min(max(percent, Self.percentRange.lowerBound), Self.percentRange.upperBound)
-        let scaling = WidgetScaling(percent: Int(limited.rounded()), keepsTextSize: keepsTextSize)
-        // Show the value that was stored: a whole percentage inside the allowed range.
-        percent = Double(scaling.percent)
-        widgetManager.setScaling(scaling, for: appInfo)
+    private func saveCanvas() {
+        widgetManager.setCanvasSize(canvas, for: appInfo)
+    }
+
+    private func adjustment(_ label: String, value: Binding<CGFloat>,
+                            range: ClosedRange<CGFloat> = 100...800,
+                            inputRange: ClosedRange<CGFloat> = 1...16384, unit: String = "pt",
+                            action: @escaping () -> Void) -> some View {
+        HStack {
+            Text(label).frame(width: 50, alignment: .leading)
+            Slider(value: Binding(
+                get: { min(max(value.wrappedValue, range.lowerBound), range.upperBound) },
+                set: { newValue in
+                    value.wrappedValue = newValue.rounded()
+                    if liveUpdate { action() }
+                }
+            ), in: range) { editing in
+                if !editing && !liveUpdate { action() }
+            }
+            .accessibilityLabel(label)
+            TextField(label, value: value, formatter: NumberFormatter())
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 60)
+                .onSubmit {
+                    // Manual canvas entries can exceed the slider range.
+                    value.wrappedValue = min(max(value.wrappedValue.rounded(), inputRange.lowerBound), inputRange.upperBound)
+                    action()
+                }
+            Text(unit).frame(width: 18)
+        }
     }
 }

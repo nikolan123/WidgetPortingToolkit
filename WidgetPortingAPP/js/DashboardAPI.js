@@ -51,7 +51,21 @@
     
     /* window resize */
     
+    // The app supplies exact unscaled dimensions to prevent rounding drift at fractional
+    // zoom. Exported widgets use WebKit’s measurements for their resizable windows.
+    var canvasSize = window.__widgetCanvas;
+    if (canvasSize) {
+        Object.defineProperties(window, {
+            innerWidth: { configurable: true, get: function () { return canvasSize.width; } },
+            innerHeight: { configurable: true, get: function () { return canvasSize.height; } }
+        });
+    }
+
     window.resizeTo = function (w, h) {
+        if (canvasSize && Number.isFinite(w) && Number.isFinite(h)) {
+            canvasSize.width = w;
+            canvasSize.height = h;
+        }
         if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.resizeTo) {
             window.webkit.messageHandlers.resizeTo.postMessage({ width: w, height: h });
         } else {
