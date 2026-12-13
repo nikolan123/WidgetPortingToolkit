@@ -393,11 +393,39 @@ class WidgetManager: ObservableObject {
         let dest = Self.installedSupportDirectoryURL()
         let fm = FileManager.default
         do {
-            // remove old if present
-            if fm.fileExists(atPath: dest.path) {
-                try fm.removeItem(at: dest)
+            let source = url.resolvingSymlinksInPath()
+            let parent = dest.deletingLastPathComponent()
+            try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+            let replacing = fm.fileExists(atPath: dest.path)
+            var relation: FileManager.URLRelationship = .other
+            if replacing {
+                try fm.getRelationship(&relation, ofDirectoryAt: dest, toItemAt: source)
+                if relation == .same {
+                    supportDirectoryPath = dest.path
+                    return dest
+                }
+                guard relation != .contains else {
+                    showError("Choose the entire WidgetResources folder.")
+                    return nil
+                }
             }
-            try fm.copyItem(at: url, to: dest)
+            try fm.getRelationship(&relation, ofDirectoryAt: source, toItemAt: parent)
+            guard relation == .other else {
+                showError("Choose a WidgetResources folder outside the installation path.")
+                return nil
+            }
+
+            // Finish copying before replacing the current resources.
+            let staging = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                     appropriateFor: dest, create: true)
+            defer { try? fm.removeItem(at: staging) }
+            let copy = staging.appendingPathComponent("SupportDirectory", isDirectory: true)
+            try fm.copyItem(at: source, to: copy)
+            if replacing {
+                _ = try fm.replaceItemAt(dest, withItemAt: copy)
+            } else {
+                try fm.moveItem(at: copy, to: dest)
+            }
             supportDirectoryPath = dest.path
             return dest
         } catch {
@@ -586,14 +614,13 @@ class WidgetManager: ObservableObject {
     }
 
     // support dir browser, for menu bar
-    func browseAndInstallSupportDirectory() {
+    func browseAndInstallSupportDirectory() -> Bool {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let url = panel.url {
-            _ = installSupportDirectory(from: url)
-        }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return installSupportDirectory(from: url) != nil
     }
     
     func remove(_ appInfo: AppInfo) {

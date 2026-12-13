@@ -75,10 +75,18 @@ struct AboutWindow: View {
 }
 
 func openAboutWindow() {
+    let identifier = NSUserInterfaceItemIdentifier("ToolkitAboutWindow")
+    if let existing = NSApp.windows.first(where: { $0.identifier == identifier }) {
+        if existing.isMiniaturized { existing.deminiaturize(nil) }
+        existing.makeKeyAndOrderFront(nil)
+        return
+    }
+
     let popupView = AboutWindow()
     let hosting = NSHostingController(rootView: popupView)
 
     let window = NSWindow(contentViewController: hosting)
+    window.identifier = identifier
     window.title = "About Widget Porting Toolkit"
     window.center()
     window.setContentSize(NSSize(width: 400, height: 340))

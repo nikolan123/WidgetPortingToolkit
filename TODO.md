@@ -1,0 +1,1 @@
+- [ ] Fix the extra bottom edge on Unit Converter’s amount fields. Compare the 18px text fields with the outlines in `Images/front@2x.png` at 1× and 2×. Check that any height adjustment preserves the 11px Aqua fields in other widgets.

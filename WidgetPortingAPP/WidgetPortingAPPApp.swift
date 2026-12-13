@@ -177,7 +177,7 @@ struct WidgetPortingAPPApp: App {
                 }
 
                 Button("Install Support Directory…") {
-                    widgetManager.browseAndInstallSupportDirectory()
+                    guard widgetManager.browseAndInstallSupportDirectory() else { return }
                     DispatchQueue.main.async {
                         let alert = NSAlert()
                         alert.messageText = "Support Directory Installed"
