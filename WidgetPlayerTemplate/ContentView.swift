@@ -183,6 +183,7 @@ final class WidgetPlayerViewController: NSViewController, WKScriptMessageHandler
         // Exporter already hardcodes runtime scripts into the HTML.
         // We only need to inject the dynamic configuration variables before those scripts run.
         let configScript = """
+        window.__widgetPortingClassicControls = \(runtimeSettings.classicControls);
         window.__widgetPortingDashboardControlRegionsEnabled = \(regionsEnabled);
         window.__widgetPrefs = \(prefsJSON);
         window.__widgetIdentifier = "\(widgetIdentifier)";

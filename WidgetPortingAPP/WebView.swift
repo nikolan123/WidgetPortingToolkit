@@ -157,6 +157,12 @@ struct WebView: NSViewRepresentable {
             configuration.setURLSchemeHandler(schemeHandler, forURLScheme: "widget-system")
         }
 
+        if tweaks.classicControls, let source = loadJSFromBundle(named: "ClassicControls") {
+            controller.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+        }
+
         // css injection
         if tweaks.injectCSS {
             if let cssInjection = loadJSFromBundle(named: "InjectCSS") {

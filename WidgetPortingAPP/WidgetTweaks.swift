@@ -9,6 +9,12 @@ import Foundation
 
 struct WidgetTweaks: Codable, Hashable {
     var recreateDashboardAPI: Bool = true
+    // Optional storage keeps preferences saved before this tweak decodable.
+    private(set) var classicControlsEnabled: Bool?
+    var classicControls: Bool {
+        get { classicControlsEnabled ?? true }
+        set { classicControlsEnabled = newValue }
+    }
     var injectCSS: Bool = true
     var replaceFileSchemePaths: Bool = true
     var copySupportDirectory: Bool = true

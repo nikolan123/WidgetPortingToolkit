@@ -417,6 +417,7 @@ struct TweaksSheet: View {
                 }
                 .padding(.leading, 20)
 
+                Toggle("Use Aqua styling for form elements", isOn: $working.classicControls)
                 Toggle("Inject helper CSS (disable drag/select)", isOn: $working.injectCSS)
                 Toggle("Emulate Dashboard control regions", isOn: $working.emulateDashboardControlRegions)
                     .disabled(!working.recreateDashboardAPI)

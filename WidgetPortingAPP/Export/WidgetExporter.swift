@@ -66,6 +66,7 @@ enum WidgetExporter {
         widgetURL: URL,
         format: WidgetExportFormat,
         supportDirectoryPath: String,
+        classicControls: Bool = true,
         progress: @escaping (String) -> Void
     ) throws -> WidgetExportArtifact {
         let fm = FileManager.default
@@ -118,7 +119,7 @@ enum WidgetExporter {
         try patchWidgetFilesForExport(in: exportFolder, mainHTMLPath: parsed.mainHTML)
 
         step("Preparing runtime JavaScript files…")
-        try writeRuntimeScripts(into: exportFolder, parsed: parsed)
+        try writeRuntimeScripts(into: exportFolder, parsed: parsed, classicControls: classicControls)
 
         step("Injecting runtime references…")
         injectRuntimeScriptReferences(
@@ -180,6 +181,7 @@ enum WidgetExporter {
                 workDirectory: workDirectory,
                 processedWidgetFolder: exportFolder,
                 parsed: parsed,
+                classicControls: classicControls,
                 outputAppURL: appURL
             )
             outputURL = appURL
@@ -473,12 +475,13 @@ enum WidgetExporter {
         }
     }
 
-    private static func writeRuntimeScripts(into folder: URL, parsed: ParsedInfo) throws {
+    private static func writeRuntimeScripts(into folder: URL, parsed: ParsedInfo, classicControls: Bool) throws {
         guard let dashboard = loadBundledJS(named: "DashboardAPI"),
               let widgetShims = loadBundledJS(named: "WidgetShims"),
               let systemInject = loadBundledJS(named: "SystemInject"),
               let exportRuntime = loadBundledJS(named: "ExportRuntime"),
               let dashboardDragRegions = loadBundledJS(named: "DashboardDragRegions"),
+              let controlScript = loadBundledJS(named: "ClassicControls"),
               let injectCSS = loadBundledJS(named: "InjectCSS") else {
             throw WidgetExportError.runtimeGenerationFailed
         }
@@ -492,13 +495,19 @@ enum WidgetExporter {
         )
 
         let fontScript = DashboardFonts.styleScript(for: parsed.fontFiles, in: folder) ?? ""
+        // The native player can override the exported default from its Options menu.
+        let controls = """
+        if (window.__widgetPortingClassicControls ?? \(classicControls)) {
+        \(controlScript)
+        }
+        """
         let outputs: [(String, String)] = [
             ("DashboardAPI.js", dashboardPatched),
             ("WidgetShims.js", widgetShims),
             ("SystemInject.js", systemInject),
             ("ExportRuntime.js", exportRuntime),
             ("DashboardDragRegions.js", dashboardDragRegionsPatched),
-            ("InjectCSS.js", injectCSS + "\n" + fontScript)
+            ("InjectCSS.js", [injectCSS, controls, fontScript].joined(separator: "\n"))
         ]
 
         do {

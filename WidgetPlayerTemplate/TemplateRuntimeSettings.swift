@@ -14,6 +14,7 @@ final class TemplateRuntimeSettings: ObservableObject {
     @Published var emulateDashboardControlRegions: Bool { didSet { save() } }
     @Published var allowSystemCommands: Bool { didSet { save() } }
     @Published var noAskSystemCommands: Bool { didSet { save() } }
+    @Published var classicControls: Bool { didSet { save() } }
     @Published var injectCSS: Bool { didSet { save() } }
     @Published var transparentBackground: Bool { didSet { save() } }
     @Published var useNativeShadow: Bool { didSet { save() } }
@@ -35,6 +36,8 @@ final class TemplateRuntimeSettings: ObservableObject {
         self.emulateDashboardControlRegions = bool("emulateDashboardControlRegions", default: true)
         self.allowSystemCommands = bool("allowSystemCommands", default: true)
         self.noAskSystemCommands = bool("noAskSystemCommands", default: false)
+        let exportedDefault = Bundle.main.object(forInfoDictionaryKey: "WPTClassicControls") as? Bool
+        self.classicControls = bool("classicControls", default: exportedDefault ?? true)
         self.injectCSS = bool("injectCSS", default: true)
         self.transparentBackground = bool("transparentBackground", default: true)
         self.useNativeShadow = bool("useNativeShadow", default: Self.defaultUseNativeShadow())
@@ -56,6 +59,7 @@ final class TemplateRuntimeSettings: ObservableObject {
             "emulateDashboardControlRegions": emulateDashboardControlRegions,
             "allowSystemCommands": allowSystemCommands,
             "noAskSystemCommands": noAskSystemCommands,
+            "classicControls": classicControls,
             "injectCSS": injectCSS,
             "transparentBackground": transparentBackground,
             "useNativeShadow": useNativeShadow,

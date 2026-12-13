@@ -37,6 +37,7 @@ struct WidgetPlayerTemplateApp: App {
 
                 Divider()
 
+                Toggle("Use Aqua styling for form elements", isOn: binding(\.classicControls))
                 Toggle("Inject helper CSS", isOn: binding(\.injectCSS))
                 Toggle("Transparent background", isOn: binding(\.transparentBackground))
                 Toggle("Use native window shadow", isOn: binding(\.useNativeShadow))
@@ -183,16 +184,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func bindRuntimeSettings() {
-        Publishers.Merge(
-            runtimeSettings.$emulateDashboardControlRegions.map { _ in () },
-            Publishers.Merge(
-                runtimeSettings.$allowSystemCommands.map { _ in () },
-                runtimeSettings.$injectCSS.map { _ in () }
-            )
+        Publishers.Merge4(
+            runtimeSettings.$emulateDashboardControlRegions.dropFirst(),
+            runtimeSettings.$allowSystemCommands.dropFirst(),
+            runtimeSettings.$injectCSS.dropFirst(),
+            runtimeSettings.$classicControls.dropFirst()
         )
-        .dropFirst()
         .receive(on: RunLoop.main)
-        .sink { [weak self] in
+        .sink { [weak self] _ in
             self?.reloadWidgetController()
         }
         .store(in: &cancellables)

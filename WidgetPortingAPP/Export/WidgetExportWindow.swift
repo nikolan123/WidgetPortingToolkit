@@ -21,6 +21,7 @@ enum WidgetExportCoordinator {
         at widgetURL: URL,
         format: WidgetExportFormat,
         supportDirectoryPath: String,
+        classicControls: Bool = true,
         progress: @escaping (String) -> Void,
         completion: @escaping (_ success: Bool, _ statusText: String, _ outputPath: String?) -> Void
     ) {
@@ -31,7 +32,8 @@ enum WidgetExportCoordinator {
                 let artifact = try WidgetExporter.exportWidgetToHTMLBundle(
                     widgetURL: widgetURL,
                     format: format,
-                    supportDirectoryPath: supportDirectoryPath
+                    supportDirectoryPath: supportDirectoryPath,
+                    classicControls: classicControls
                 ) { message in
                     DispatchQueue.main.async {
                         progress(message)

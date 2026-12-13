@@ -141,8 +141,10 @@ struct InstallWindow: View {
                     isInstallWindow: true,
                     initialTweaks: tweaks
                 ) { updated in
+                    initialTweaks = updated
                     manager.updateTweaks(for: parsedInfo.bundleIdentifier, id: generatedID, to: updated)
                 } onReset: {
+                    initialTweaks = .defaults()
                     manager.resetTweaks(for: parsedInfo.bundleIdentifier, id: generatedID)
                 }
             }
@@ -150,7 +152,8 @@ struct InstallWindow: View {
         .sheet(isPresented: $showingExportSheet) {
             InstallExportSheet(
                 widgetURL: folderURL,
-                initialFormat: selectedExportFormat
+                initialFormat: selectedExportFormat,
+                classicControls: initialTweaks?.classicControls ?? true
             )
             .environmentObject(manager)
         }
@@ -192,7 +195,7 @@ struct InstallWindow: View {
     }
 
     private func loadPortableWidget() {
-        manager.loadWidget(from: folderURL)
+        manager.loadWidget(from: folderURL, plistInfo: parsedInfo, id: generatedID)
         windowRef?.close()
     }
 
@@ -208,6 +211,7 @@ struct InstallExportSheet: View {
 
     let widgetURL: URL
     let initialFormat: WidgetExportFormat
+    let classicControls: Bool
 
     @State private var selectedFormat: WidgetExportFormat
     @State private var statusText = "Preparing export…"
@@ -215,7 +219,8 @@ struct InstallExportSheet: View {
     @State private var isBusy = false
     @State private var hasStartedInitialExport = false
 
-    init(widgetURL: URL, initialFormat: WidgetExportFormat) {
+    init(widgetURL: URL, initialFormat: WidgetExportFormat, classicControls: Bool) {
+        self.classicControls = classicControls
         self.widgetURL = widgetURL
         self.initialFormat = initialFormat
         _selectedFormat = State(initialValue: initialFormat)
@@ -307,7 +312,8 @@ struct InstallExportSheet: View {
         WidgetExportCoordinator.exportWidget(
             at: widgetURL,
             format: selectedFormat,
-            supportDirectoryPath: manager.supportDirectoryPath
+            supportDirectoryPath: manager.supportDirectoryPath,
+            classicControls: classicControls
         ) { progress in
             statusText = progress
         } completion: { _, statusText, outputPath in

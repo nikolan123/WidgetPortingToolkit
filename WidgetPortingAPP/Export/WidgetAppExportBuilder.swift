@@ -12,6 +12,7 @@ enum WidgetAppExportBuilder {
         workDirectory: URL,
         processedWidgetFolder: URL,
         parsed: ParsedInfo,
+        classicControls: Bool,
         outputAppURL: URL
     ) throws {
         let fm = FileManager.default
@@ -48,6 +49,7 @@ enum WidgetAppExportBuilder {
             at: plistURL,
             displayName: displayName,
             bundleIdentifier: generatedBundleID,
+            classicControls: classicControls,
             iconConfigured: configureAppIcon(from: processedWidgetFolder, resourcesURL: resourcesURL, workDirectory: workDirectory)
         )
 
@@ -83,6 +85,7 @@ enum WidgetAppExportBuilder {
         at plistURL: URL,
         displayName: String,
         bundleIdentifier: String,
+        classicControls: Bool,
         iconConfigured: Bool
     ) throws {
         let plistData: Data
@@ -97,6 +100,7 @@ enum WidgetAppExportBuilder {
             throw WidgetExportError.fileOperationFailed("App Info.plist has invalid format.")
         }
 
+        plist["WPTClassicControls"] = classicControls
         plist["CFBundleDisplayName"] = displayName
         plist["CFBundleName"] = displayName
         plist["CFBundleIdentifier"] = bundleIdentifier
