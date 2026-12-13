@@ -80,6 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard hasCompletedOOBE else { return }
+        Task { await UpdateChecker.shared.check() }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
             showMainWindow()
@@ -112,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
 @main
 struct WidgetPortingAPPApp: App {
+    @ObservedObject private var updates = UpdateChecker.shared
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var widgetManager = WidgetManager.shared
 
@@ -135,12 +141,19 @@ struct WidgetPortingAPPApp: App {
                     openAboutWindow()
                 }
                 .keyboardShortcut(",", modifiers: [.command])
+
+                Button(updates.checking ? "Checking for Updates…" : "Check for Updates…") {
+                    Task { await updates.check(manual: true) }
+                }
+                .disabled(updates.checking)
             }
 
             CommandGroup(replacing: .appSettings) {
             }
             
             CommandMenu("Options") {
+                Toggle("Automatically Check for Updates", isOn: $updates.automatic)
+                Divider()
                 Toggle("Silent Mode", isOn: $widgetManager.silentMode)
                 Toggle("Auto Open Widget on Install", isOn: $widgetManager.autoOpenWidgetOnInstall)
                 Toggle("Don't Copy Widgets", isOn: $widgetManager.portableMode)

@@ -41,6 +41,7 @@ struct ContentView: View {
                 FullScreenBackgroundView(widgetManager: widgetManager, apps: widgetManager.appInfos)
             } else {
                 VStack(spacing: 0) {
+                    UpdateNotice()
                     if widgetManager.appInfos.isEmpty {
                         EmptyStateView(widgetManager: widgetManager)
                     } else {

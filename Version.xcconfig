@@ -1,0 +1,3 @@
+// Shared by the toolkit, Quick Look extension and player template.
+MARKETING_VERSION = 1.1.0
+CURRENT_PROJECT_VERSION = 2

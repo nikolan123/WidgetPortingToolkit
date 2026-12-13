@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Swift-F05138?logo=swift&logoColor=white" />
-  <img src="https://github.com/nikolan123/WidgetPortingToolkit/actions/workflows/nightlybuild.yaml/badge.svg" />
+  <img src="https://img.shields.io/github/v/release/nikolan123/WidgetPortingToolkit" />
   <img src="https://img.shields.io/badge/platform-macOS-blue" />
   <img src="https://img.shields.io/github/last-commit/nikolan123/WidgetPortingToolkit" />
 </p>
@@ -14,11 +14,11 @@
 <img align="center" alt="Screenshot" src=".github/assets/readme_screenshot.webp">
 
 <p align="center">
-  <a href="https://github.com/nikolan123/WidgetPortingToolkit/releases/download/nightly/Widget.Porting.Toolkit.dmg">
+  <a href="https://github.com/nikolan123/WidgetPortingToolkit/releases/latest/download/Widget.Porting.Toolkit.dmg">
     <img height="50" alt="Download Button" src=".github/assets/download_button.png" />
   </a>
   <br>
-  macOS 12.0 or later<a href="./.github/OTHEROS.md">*</a>. Intel & Apple Silicon. Nightly build
+  macOS 12.0 or later<a href="./.github/OTHEROS.md">*</a>. Intel & Apple Silicon. Latest release
 </p>
 
 <p align="center">

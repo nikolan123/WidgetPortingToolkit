@@ -8,7 +8,7 @@ Include the app build or commit, your macOS version, the steps to reproduce the 
 
 ## Builds
 
-If possible, check whether the issue still occurs in the [latest nightly build](https://github.com/nikolan123/WidgetPortingToolkit/releases/tag/nightly). Reports from older builds are welcome too.
+If possible, check whether the issue still occurs in the [latest release](https://github.com/nikolan123/WidgetPortingToolkit/releases/latest). Reports from older builds are welcome too.
 
 ## Running Widgets Safely
 

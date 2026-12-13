@@ -44,6 +44,9 @@ struct AboutWindow: View {
                     .bold()
                     .multilineTextAlignment(.center)
 
+                Text("Version \(ToolkitRelease.installed) (Build \(ToolkitRelease.build))")
+                    .textSelection(.enabled)
+
                 Text("Made by Niko • Commit \(gitCommitShort)")
                     .foregroundStyle(.gray)
                     .font(.callout)
@@ -66,7 +69,7 @@ struct AboutWindow: View {
             .padding(.vertical, 32)
             .padding(.horizontal, 40)
         }
-        .frame(width: 400, height: 300)
+        .frame(width: 400, height: 340)
         .preferredColorScheme(.dark)
     }
 }
@@ -78,7 +81,7 @@ func openAboutWindow() {
     let window = NSWindow(contentViewController: hosting)
     window.title = "About Widget Porting Toolkit"
     window.center()
-    window.setContentSize(NSSize(width: 400, height: 300))
+    window.setContentSize(NSSize(width: 400, height: 340))
     window.styleMask = [.titled, .closable, .miniaturizable]
     window.makeKeyAndOrderFront(nil)
     window.level = .floating

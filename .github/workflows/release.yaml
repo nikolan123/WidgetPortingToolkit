@@ -1,10 +1,9 @@
-name: Nightly Build and Release
+name: Release
 
 on:
   push:
-    branches:
-      - 'main'
-  workflow_dispatch:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -17,15 +16,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Check for recent commits and skip if none
+      - name: Validate release tag
         run: |
-          if [ -z "$(git rev-list -n 1 HEAD --since='24 hours ago')" ]; then
-            echo "No commits in the last 24 hours, skipping build."
-            exit 0
-          else
-            echo "Commits detected, proceeding with build."
+          version=$(awk '$1 == "MARKETING_VERSION" {print $3}' Version.xcconfig)
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Release tag must match Version.xcconfig (v$version)"
+            exit 1
           fi
-  
+
+      - name: Test release comparisons
+        run: |
+          swiftc WidgetPortingAPP/ToolkitRelease.swift Tests/ToolkitReleaseTests.swift -o "$RUNNER_TEMP/test-releases"
+          "$RUNNER_TEMP/test-releases"
+
       - name: Install create-dmg
         run: |
           brew update
@@ -77,53 +80,23 @@ jobs:
           cd build/Release
           zip -r "Widget Porting Toolkit.zip" "Widget Porting Toolkit.app"
 
-      - name: Generate Hashes
-        run: |
-          DMG_HASH=$(shasum -a 256 "build/Release/Widget Porting Toolkit.dmg" | awk '{print $1}')
-          ZIP_HASH=$(shasum -a 256 "build/Release/Widget Porting Toolkit.zip" | awk '{print $1}')
-          echo "DMG_HASH=$DMG_HASH" >> $GITHUB_ENV
-          echo "ZIP_HASH=$ZIP_HASH" >> $GITHUB_ENV
-
-      - name: Nightly release
-        id: release
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: nightly
-          name: Nightly
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Clean existing assets
-        continue-on-error: true
-        run: |
-          gh release delete-asset nightly "Widget.Porting.Toolkit.dmg" --yes || true
-          gh release delete-asset nightly "Widget.Porting.Toolkit.zip" --yes || true
+      - name: Publish numbered release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Upload Assets to release
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: nightly
-          files: |
-            build/Release/Widget Porting Toolkit.dmg
-            build/Release/Widget Porting Toolkit.zip
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update Nightly release description
         run: |
-          gh release edit nightly \
-            --title "Nightly Build" \
-            --notes "This is an automated nightly build from the latest main branch.
-            
-          **Commit:** $(git rev-parse --short HEAD)
-          **Built at:** $(date -u +"%Y-%m-%d %H:%M:%S UTC")
-          
-          **Hashes:**
-          * **DMG SHA256:** \`$DMG_HASH\`
-          * **ZIP SHA256:** \`$ZIP_HASH\`"
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          cd build/Release
+          plist="Widget Porting Toolkit.app/Contents/Info.plist"
+          version=$(plutil -extract CFBundleShortVersionString raw "$plist")
+          build=$(plutil -extract CFBundleVersion raw "$plist")
+          test "$GITHUB_REF_NAME" = "v$version"
+          mv "Widget Porting Toolkit.dmg" Widget.Porting.Toolkit.dmg
+          mv "Widget Porting Toolkit.zip" Widget.Porting.Toolkit.zip
+          {
+            echo "Version $version (build $build)"
+            echo
+            echo "### SHA-256 checksums"
+            shasum -a 256 Widget.Porting.Toolkit.{dmg,zip} | sed 's/^/    /'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "Widget Porting Toolkit $version" --notes-file notes.md \
+            Widget.Porting.Toolkit.dmg Widget.Porting.Toolkit.zip
