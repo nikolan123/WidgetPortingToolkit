@@ -246,7 +246,7 @@ struct WidgetRow: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .help("Resize Widget Window")
+                    .help("Resize Widget")
                     .popover(isPresented: $showingResizePopover) {
                         ResizePopover(appInfo: appInfo, widgetManager: widgetManager)
                     }
@@ -298,7 +298,7 @@ struct WidgetRow: View {
                 displayName: appInfo.displayName,
                 initialTweaks: widgetManager.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
             ) { updated in
-                widgetManager.updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: updated)
+                widgetManager.saveSheetTweaks(updated, for: appInfo)
             } onReset: {
                 widgetManager.resetTweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
             } onResetWidget: {

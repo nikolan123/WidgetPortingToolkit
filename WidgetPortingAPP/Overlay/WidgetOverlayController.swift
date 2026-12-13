@@ -14,7 +14,6 @@ import Combine
 class WidgetOverlayState: ObservableObject {
     @Published var isPinned: Bool = false
     @Published var isResizing: Bool = false
-    @Published var currentSize: CGSize = .zero
     @Published var showResizePopover: Bool = false
     @Published var showInfoPopover: Bool = false
     @Published var shouldCloseOverlay: Bool = false
@@ -48,7 +47,6 @@ struct WidgetOverlayView: View {
                 widgetManager: widgetManager,
                 isPinned: $state.isPinned,
                 isResizing: $state.isResizing,
-                currentSize: state.currentSize,
                 showInfoPopover: $state.showInfoPopover,
                 showResizePopover: $state.showResizePopover,
                 onDragStart: {
@@ -92,6 +90,13 @@ struct WidgetOverlayView: View {
 // MARK: - Overlay Controller
 
 class WidgetOverlayController {
+    /// What a corner drag measures against: the pointer, the window, and the scaling when it began.
+    private struct ResizeStart {
+        let mouseLocation: NSPoint
+        let displaySize: CGSize
+        let scaling: WidgetScaling
+    }
+
     private weak var parentWindow: NSWindow?
     private var overlayWindow: NSWindow?
     private var mouseMonitor: Any?
@@ -102,10 +107,8 @@ class WidgetOverlayController {
     private var isCleaningUp = false
     private var parentIsClosing = false
     
-    private var isResizing = false
-    private var initialMouseLocation: NSPoint = .zero
-    private var initialContentSize: CGSize = .zero
-    
+    private var resizeStart: ResizeStart?
+
     init(parentWindow: NSWindow, appInfo: AppInfo, widgetManager: WidgetManager) {
         self.parentWindow = parentWindow
         self.appInfo = appInfo
@@ -177,30 +180,44 @@ class WidgetOverlayController {
         switch event.type {
         case .leftMouseDown:
             if isInResizeCorner {
-                initialMouseLocation = mouseInScreen
-                initialContentSize = parent.contentLayoutRect.size
-                isResizing = true
+                resizeStart = ResizeStart(
+                    mouseLocation: mouseInScreen,
+                    displaySize: parent.contentLayoutRect.size,
+                    scaling: storedScaling()
+                )
                 state.isResizing = true
-                state.currentSize = initialContentSize
             }
         case .leftMouseDragged:
-            if isResizing {
-                let deltaX = mouseInScreen.x - initialMouseLocation.x
-                let deltaY = mouseInScreen.y - initialMouseLocation.y
-                let newWidth = max(100, initialContentSize.width + deltaX)
-                let newHeight = max(100, initialContentSize.height - deltaY)
-                parent.setContentSize(NSSize(width: newWidth, height: newHeight))
-                overlay.setFrame(parent.frame, display: true)
-                state.currentSize = CGSize(width: newWidth, height: newHeight)
+            if let start = resizeStart {
+                // Screen coordinates grow upward; a drag measures downward movement as growth.
+                let translation = CGSize(
+                    width: mouseInScreen.x - start.mouseLocation.x,
+                    height: start.mouseLocation.y - mouseInScreen.y
+                )
+                store(start.scaling.resized(byDragging: translation, from: start.displaySize))
             }
         case .leftMouseUp:
-            if isResizing {
-                isResizing = false
-                state.isResizing = false
-                let finalSize = parent.contentLayoutRect.size
-                saveCurrentSize(finalSize)
-            }
+            endResize()
         default: break
+        }
+    }
+
+    private func endResize() {
+        guard resizeStart != nil else { return }
+        resizeStart = nil
+        state.isResizing = false
+    }
+
+    // AppKit delivers the mouse events that reach these two methods on the main thread.
+    private func storedScaling() -> WidgetScaling {
+        MainActor.assumeIsolated {
+            state.widgetManager?.scaling(for: appInfo) ?? .identity
+        }
+    }
+
+    private func store(_ scaling: WidgetScaling) {
+        MainActor.assumeIsolated {
+            state.widgetManager?.setScaling(scaling, for: appInfo)
         }
     }
     
@@ -212,18 +229,13 @@ class WidgetOverlayController {
             return
         }
         
-        if isResizing, let parent = parentWindow {
-            isResizing = false
-            state.isResizing = false
-            let finalSize = parent.contentLayoutRect.size
-            saveCurrentSize(finalSize)
-        }
-        
+        endResize()
+
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
             mouseMonitor = nil
         }
-        
+
         removeOverlayWindow(overlay)
     }
 
@@ -240,7 +252,6 @@ class WidgetOverlayController {
     
     private func updateOverlayFrame() {
         guard let parent = parentWindow, let overlay = overlayWindow else { return }
-        state.currentSize = parent.contentLayoutRect.size
         overlay.setFrame(parent.frame, display: true)
     }
     
@@ -256,12 +267,7 @@ class WidgetOverlayController {
     }
 
     private func dismissOverlay() {
-        if isResizing, let parent = parentWindow {
-            isResizing = false
-            state.isResizing = false
-            let finalSize = parent.contentLayoutRect.size
-            saveCurrentSize(finalSize)
-        }
+        endResize()
         if let monitor = mouseMonitor {
             NSEvent.removeMonitor(monitor)
             mouseMonitor = nil
@@ -292,15 +298,5 @@ class WidgetOverlayController {
         state.parentWindow = nil
     }
 
-    private func saveCurrentSize(_ size: CGSize) {
-        Task { @MainActor in
-            guard let widgetManager = state.widgetManager else { return }
-            var tweaks = widgetManager.tweaks(for: appInfo.bundleIdentifier, id: appInfo.id)
-            tweaks.customWidth = size.width
-            tweaks.customHeight = size.height
-            widgetManager.updateTweaks(for: appInfo.bundleIdentifier, id: appInfo.id, to: tweaks)
-        }
-    }
-    
     deinit { cleanup() }
 }

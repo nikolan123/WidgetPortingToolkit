@@ -26,6 +26,11 @@ struct WidgetTweaks: Codable, Hashable {
     // Custom window size (nil means use default from Info.plist)
     var customWidth: CGFloat?
     var customHeight: CGFloat?
+    var scaling: WidgetScaling?
+
+    func canvasSize(for app: AppInfo) -> CGSize {
+        CGSize(width: customWidth ?? app.width, height: customHeight ?? app.height)
+    }
 
     static func defaults() -> WidgetTweaks {
         var tweaks = WidgetTweaks()
@@ -60,5 +65,75 @@ enum TweaksStore {
 
     static func reset(for bundleID: String) {
         UserDefaults.standard.removeObject(forKey: key(for: bundleID))
+    }
+}
+
+/// Converts unscaled canvas dimensions to screen points.
+struct WidgetScaling: Codable, Hashable {
+    /// The smallest and largest scale a widget can have, as percentages of its designed size.
+    static let percentRange: ClosedRange<Int> = 50...300
+
+    /// A widget drawn at its designed size.
+    static let identity = WidgetScaling()
+
+    // Use whole percentages to avoid rounding up by a point at scales like 110%.
+    private(set) var percent: Int
+
+    /// When true, text keeps its designed size while everything else is scaled.
+    var keepsTextSize: Bool
+
+    init(percent: Int = 100, keepsTextSize: Bool = false) {
+        self.percent = Self.clamped(percent)
+        self.keepsTextSize = keepsTextSize
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            percent: try container.decode(Int.self, forKey: .percent),
+            keepsTextSize: try container.decode(Bool.self, forKey: .keepsTextSize)
+        )
+    }
+
+    /// The zoom the web view applies to the whole page.
+    var pageZoom: CGFloat { CGFloat(percent) / 100 }
+
+    /// The zoom the web view applies to text only, on top of `pageZoom`.
+    var textZoom: CGFloat { keepsTextSize ? 100 / CGFloat(percent) : 1 }
+
+    /// The same scaling with a different percentage, limited to `percentRange`.
+    func withPercent(_ newPercent: Int) -> WidgetScaling {
+        WidgetScaling(percent: newPercent, keepsTextSize: keepsTextSize)
+    }
+
+    /// The size on screen, in whole points, of content that measures `contentSize` in widget units.
+    ///
+    /// Sizes round up to whole points, because a window holds a whole number of points and
+    /// must not be smaller than the content it shows.
+    func displaySize(for contentSize: CGSize) -> CGSize {
+        CGSize(
+            width: displayLength(contentSize.width).rounded(.up),
+            height: displayLength(contentSize.height).rounded(.up)
+        )
+    }
+
+    /// The length on screen, in points, of a length measured in widget units.
+    func displayLength(_ length: CGFloat) -> CGFloat {
+        length * CGFloat(percent) / 100
+    }
+
+    /// Follow the axis with the largest proportional change since the drag began.
+    func resized(byDragging translation: CGSize, from displaySize: CGSize) -> WidgetScaling {
+        guard displaySize.width > 0, displaySize.height > 0 else { return self }
+        let widthRatio = (displaySize.width + translation.width) / displaySize.width
+        let heightRatio = (displaySize.height + translation.height) / displaySize.height
+        let ratio = abs(widthRatio - 1) >= abs(heightRatio - 1) ? widthRatio : heightRatio
+        let target = (CGFloat(percent) * ratio).rounded()
+        let limited = min(max(target, CGFloat(Self.percentRange.lowerBound)), CGFloat(Self.percentRange.upperBound))
+        return withPercent(Int(limited))
+    }
+
+    private static func clamped(_ percent: Int) -> Int {
+        min(max(percent, percentRange.lowerBound), percentRange.upperBound)
     }
 }

@@ -426,7 +426,7 @@ struct FullScreenBackgroundView: View {
                 displayName: app.displayName,
                 initialTweaks: widgetManager.tweaks(for: app.bundleIdentifier, id: app.id)
             ) { updated in
-                widgetManager.updateTweaks(for: app.bundleIdentifier, id: app.id, to: updated)
+                widgetManager.saveSheetTweaks(updated, for: app)
             } onReset: {
                 widgetManager.resetTweaks(for: app.bundleIdentifier, id: app.id)
             } onResetWidget: {
